@@ -234,6 +234,28 @@ class DockerInitializer:
             self._run('sudo service ssh start', run_env='docker')
             return self._run('whoami', run_env='docker')
 
+        def is_ecr_server(server: str):
+            return server.endswith(".amazonaws.com") and ".ecr." in server
+
+        def fix_ecr_server(server: str):
+            if not is_ecr_server(server):
+                return server
+
+            az = None
+            try:
+                az = self._run("ec2metadata | fgrep availability-zone: | awk '{print $2}'")
+            except Exception as e:
+                logger.error(f'Failed to patch ECR server, maybe not running on AWS: {e}')
+
+            if az:
+                region = az[:-1]
+                import re
+                server = re.sub(
+                    r"\.[\w-]+\.amazonaws\.com", f".{region}.amazonaws.com", server
+                )
+
+            return server
+
         # SkyPilot: Docker login if user specified a private docker registry.
         if 'docker_login_config' in self.docker_config:
             # TODO(tian): Maybe support a command to get the login password?
@@ -259,6 +281,22 @@ class DockerInitializer:
                 # should be fine to fail the following command.
                 self._run('gcloud auth configure-docker '
                           f'{docker_login_config.server} --quiet || true')
+            elif is_ecr_server(docker_login_config.server):
+                # Handle AWS ECR authentication
+                docker_login_config.server = fix_ecr_server(docker_login_config.server)
+                self._run('sudo apt update && sudo apt install -y amazon-ecr-credential-helper')
+                # Create the docker config directory if it doesn't exist
+                self._run('mkdir -p ~/.docker')
+                # Create or update the docker config.json file with ECR credentials helper
+                config_json = {
+                    "credHelpers": {
+                        docker_login_config.server: "ecr-login"
+                    }
+                }
+                # Write the config to a temporary file and move it to the right location
+                import json
+                self._run(f'echo \'{json.dumps(config_json, indent=2)}\' > /tmp/docker_config.json && '
+                            f'mv /tmp/docker_config.json ~/.docker/config.json')
             # We automatically add the server prefix to the image name if
             # the user did not add it.
             specific_image = docker_login_config.format_image(specific_image)
