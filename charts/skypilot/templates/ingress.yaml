@@ -55,6 +55,9 @@ metadata:
     {{- if .Values.ingress.annotations }}
     {{- toYaml .Values.ingress.annotations | nindent 4 }}
     {{- end }}
+    {{- if .Values.ingress.certManager.enabled }}
+    cert-manager.io/cluster-issuer: {{ .Values.ingress.certManager.clusterIssuer | required "ingress.certManager.clusterIssuer is required when certManager is enabled" }}
+    {{- end }}
 
 spec:
   {{- if $useNewIngressClass }}
@@ -72,4 +75,10 @@ spec:
             name: {{ .Release.Name }}-api-service
             port:
               number: 80
+  {{- if .Values.ingress.certManager.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host }}
+      secretName: {{ .Release.Name }}-ingress-tls
+  {{- end }}
 {{- end }}
