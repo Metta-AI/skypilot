@@ -138,6 +138,14 @@ spec:
         - -c
         - |
           set -e
+
+          
+          echo "Injecting ecr.patch from chart…"
+          cat << 'PATCH' > /tmp/ecr.patch
+{{ .Files.Get "files/ecr.patch" | indent 10 }}
+          PATCH
+          patch -p0 -d /usr/local/lib/python3.10/site-packages </tmp/ecr.patch
+
           {{- if .Values.apiService.preDeployHook }}
           {{ .Values.apiService.preDeployHook | nindent 10 }}
           {{- end }}
